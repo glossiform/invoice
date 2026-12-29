@@ -11,7 +11,8 @@ h2{font-size:15px;margin:0 0 8px}label{display:block;font-size:12px;color:#555;m
 input,select,textarea{width:100%;padding:8px;border:1px solid #ccd;border-radius:6px;font:inherit}
 input[type=checkbox]{width:auto}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
 .r{display:grid;grid-template-columns:1fr 1fr 130px 34px 34px;gap:6px;margin-bottom:6px}.r button{padding:4px}
-.r small{grid-column:1/-1;color:#a5540a;margin-top:-4px}#daftarLpj label{font-size:14px;color:inherit}
+.r small{grid-column:1/-1;color:#a5540a;margin-top:-4px}.r .kw{display:none}#jasa .r .kw{display:block;grid-column:1/-1;margin:-2px 0 4px;font-size:13px;color:inherit}
+#daftarLpj label{font-size:14px;color:inherit}
 #halaman{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}#halaman figure{margin:0;width:150px;border:2px solid #ccd;border-radius:6px;padding:4px}
 #halaman figure.pilih{border-color:#0b2a4a;background:#eef3fb}#halaman figure.besar{width:100%}#halaman canvas{width:100%;cursor:zoom-in;display:block}
 #halaman label{margin:4px 0 0;font-size:12px}
@@ -38,17 +39,18 @@ button.alt{background:#dde3ea;color:#0b2a4a}button:disabled{opacity:.5}#pesan{wh
 <section id="sJasa"><h2>Invoice jasa (Agency Cost)</h2><div id="jasa"></div><button type="button" class="alt" data-t="jasa">+ Baris</button>
 <div class="g"><div><label for="ppn">PPN</label><select id="ppn"><option value="penuh">Ditagih penuh (DPP 11/12 x 12%)</option><option value="sktd">SKTD: tidak dipungut (faktur kode 07), PPN 0</option><option value="skb">SKB: dibebaskan (faktur kode 08), PPN 0</option></select></div><div><label for="noSk">No. SKTD / SKB (opsional, tampil di invoice)</label><input id="noSk"></div></div></section>
 <section id="sRbs"><h2>Reimbursement (tanpa profit, tanpa PPN)</h2><div id="reimburs"></div><button type="button" class="alt" data-t="reimburs">+ Baris</button>
-<p><button type="button" class="alt" id="lihatLpj">Lihat lampiran LPJ yang dicentang</button></p>
+</section>
+<section id="sBukti"><h2>Lampiran / Evidence invoice (dari PDF LPJ)</h2>
+<p><button type="button" class="alt" id="lihatLpj">Muat ulang lampiran LPJ</button></p>
 <div class="peringatan">Centang hanya halaman yang boleh dilihat customer. Nota untuk biaya yang dijual dengan harga offering memperlihatkan actual. Klik gambar untuk memperbesar.</div>
 <div id="halaman"></div>
 <label for="bukti">Bukti tambahan (PDF / JPG / PNG), digabung ke PDF</label><input id="bukti" type="file" multiple accept="application/pdf,image/jpeg,image/png"></section>
 <section id="sPf" hidden><h2>Proforma</h2><div id="proforma"></div><button type="button" class="alt" data-t="proforma">+ Baris</button></section>
 <section id="sLain"><div class="g">
 <div><label for="dpNo">Potong DP dari proforma</label><select id="dpNo"></select></div>
-<div><label><input type="checkbox" id="surat"> Surat Permohonan</label><select id="ttdSurat"><option value="kosong">Tanda tangan kosong (basah)</option><option value="barcode">Barcode Khrisna</option></select></div>
-<div><label><input type="checkbox" id="kuitansi"> Kuitansi (nilai)</label><input id="nilaiKuitansi" inputmode="numeric" placeholder="kosong = total jasa sebelum PPN"></div>
+<div><label><input type="checkbox" id="surat"> Surat Permohonan</label><select id="ttdSurat"><option value="kosong">Tanda tangan kosong (basah)</option><option value="barcode">Barcode Khrisna</option></select><input id="namaTtdSurat" placeholder="Nama penanda tangan surat"></div>
 </div></section>
-<section><div class="g"><div><label for="ttd">Tanda tangan invoice</label><select id="ttd"><option value="barcode">Barcode Khrisna</option><option value="kosong">Kosong (tanda tangan &amp; stempel basah)</option></select></div></div>
+<section><div class="g"><div><label for="ttd">Tanda tangan invoice</label><select id="ttd"><option value="barcode">Barcode Khrisna</option><option value="kosong">Kosong (tanda tangan &amp; stempel basah)</option></select></div><div id="kotakNama" hidden><label for="namaTtd">Nama penanda tangan (boleh kosong)</label><input id="namaTtd"></div></div>
 <div id="ringkas" style="margin:10px 0;font-weight:600"></div>
 <button type="button" class="alt" id="pratinjau">Pratinjau (draft)</button> <button type="button" id="simpan">Simpan &amp; buat PDF</button>
 <p id="pesan"></p></section>
@@ -118,13 +120,13 @@ async function buatPdf(PDFLib, d, aset, qr, lampiran, draft) {
     return p;
   };
   const judul = (s, no, col = NAVY) => { t(W / 2, H - 122, s, { f: B, z: 16, col, al: 'c' }); t(W / 2, H - 137, 'No. ' + no, { f: B, z: 10, al: 'c' }); };
-  const ttd = (x, y, jenis) => {   // jenis: 'barcode' | 'kosong'
+  const ttd = (x, y, jenis, nama) => {   // jenis: 'barcode' | 'kosong'
     t(x, y + 16, 'Surabaya, ' + tglID(d.tanggal), { al: 'c' });
     t(x, y, 'Hormat kami,', { al: 'c' }); t(x, y - 13, PT, { f: B, z: 9, al: 'c' });
     if (jenis === 'barcode') {
       p.drawImage(qrImg, { x: x - 34, y: y - 88, width: 68, height: 68 });
       t(x, y - 103, 'KHRISNA ANDHIKA BAGASKARA', { f: B, al: 'c' });
-    } else garis(x - 80, x + 80, y - 92, NAVY);
+    } else { garis(x - 80, x + 80, y - 92, NAVY); if (nama) t(x, y - 103, nama, { f: B, al: 'c' }); }
   };
   const no = d.nomor;
 
@@ -186,7 +188,7 @@ async function buatPdf(PDFLib, d, aset, qr, lampiran, draft) {
     t(M + 12, y, 'PEMBAYARAN TRANSFER', { f: B, z: 8, col: GREY });
     [PT, 'Bank BNI - 1201772018 (IDR)', 'Mohon kirim bukti bayar ke:', 'account@glossi.co.id']
       .forEach((s, i) => t(M + 12, y - 18 - i * 14, s, { f: i < 2 ? B : F }));
-    ttd(W - M - 85, y, d.ttd);
+    ttd(W - M - 85, y, d.ttd, d.namaTtd);
     const n = doc.getPageCount() - mulai;
     if (n > 1) doc.getPages().slice(mulai).forEach((pg, i) => { p = pg; t(W - M, 72, 'Halaman ' + (i + 1) + ' dari ' + n, { z: 8, col: GREY, al: 'r' }); });
   };
@@ -249,13 +251,14 @@ async function buatPdf(PDFLib, d, aset, qr, lampiran, draft) {
     [['Bank', 'BNI'], ['No. Rekening', '1201772018 (IDR)'], ['Atas Nama', PT]]
       .forEach(([k, v]) => { t(80, y, k, { z: 10.5 }); t(170, y, ': ' + v, { f: B, z: 10.5 }); y -= 16; });
     y -= 14; par('Demikian surat permohonan ini kami ajukan. Atas perhatian dan kerja samanya, kami ucapkan terima kasih.');
-    ttd(W - M - 85, Math.max(y - 30, 200), d.ttdSurat);
+    ttd(W - M - 85, Math.max(y - 30, 200), d.ttdSurat, d.namaTtdSurat);
   }
-  if (no.kuitansi) {
-    halaman(); judul('CASH PAYMENT VOUCHER', no.kuitansi); let y = H - 180;
-    const nilai = d.nilaiKuitansi || jasa;
+  // satu kuitansi untuk tiap item jasa yang dicentang
+  for (const item of (d.jasa || []).filter(x => x.noKw)) {
+    halaman(); judul('CASH PAYMENT VOUCHER', item.noKw); let y = H - 180;
+    const nilai = item.nilai;
     [['Debit Account', d.kepada, B], ['Paid to', 'Operation Department', F], ['Say', terbilang(nilai), I],
-      ['For', d.jasa.map(x => x.uraian).join(', ') + ' - ' + d.vessel, F]].forEach(([k, v, f]) => {
+      ['For', item.uraian + ' - ' + d.vessel, F]].forEach(([k, v, f]) => {
       t(60, y, k, { z: 10.5 }); t(150, y, ':', { z: 10.5 });
       const b = bungkus(v, W - 222, f, 10.5);
       b.forEach((s, i) => t(162, y - i * 14, s, { f, z: 10.5 }));
@@ -281,6 +284,7 @@ const acak = () => Date.now().toString(36) + '-' + Math.random().toString(36).sl
 function baris(t) {
   const d = document.createElement('div'); d.className = 'r';
   d.innerHTML = '<input placeholder="Uraian"><input placeholder="Keterangan (opsional)"><input placeholder="Nilai (Rp)" inputmode="numeric"><button type="button" class="alt" title="Pindah antara Invoice dan Reimbursement">&#8645;</button><button type="button" class="alt" title="Hapus">x</button>';
+  d.insertAdjacentHTML('beforeend', '<label class="kw"><input type="checkbox"> Buatkan kuitansi untuk item ini</label>');
   d.children[4].onclick = () => { d.remove(); ubah(); };
   d.children[3].hidden = t === 'proforma';
   d.children[3].onclick = () => { $(d.parentNode.id === 'jasa' ? 'reimburs' : 'jasa').appendChild(d); ubah(); };
@@ -298,7 +302,7 @@ function isiBaris(t, uraian, nilai, asal, catatan) {
 const hapusTarikan = asal => ['jasa', 'reimburs'].forEach(t => [...$(t).children].filter(d => d.dataset.asal === asal).forEach(d => d.remove()));
 function tarikLpj() {
   const pilih = [...document.querySelectorAll('#daftarLpj input:checked')].map(c => DATA.lpj.find(x => x.no === c.value));
-  if (!pilih.length) { alert('Centang LPJ yang mau ditagih.'); return; }
+  if (!pilih.length) { alert('Centang LPJ yang mau ditagih.'); return false; }
   hapusTarikan('lpj'); hapusTarikan('qty'); $('qty').value = '';
   pilih.forEach(l => ['a', 'b', 'c'].forEach(k => l[k].forEach(i => {
     const t = k === 'b' && !/pnbp/i.test(i.uraian) ? 'jasa' : 'reimburs';
@@ -314,6 +318,7 @@ function tarikLpj() {
   if (l.port) $('port').value = l.port;
   if (m) $('arrive').value = m[3] + '-' + m[2] + '-' + m[1];
   ubah();
+  return true;
 }
 function tarikPenawaran() {
   hapusTarikan('qty'); if ($('qty').value) hapusTarikan('lpj');
@@ -336,14 +341,14 @@ function daftarTarikan(p) {
   });
   DATA.penawaran.filter(q => kunciKapal(q.vessel) === kunciKapal(p.vessel)).forEach(q => $('qty').add(new Option(q.no + ' - ' + q.kepada, q.no)));
 }
-const ambil = t => [...$(t).children].map(d => ({ uraian: d.children[0].value.trim(), ket: d.children[1].value.trim(), nilai: angka(d.children[2].value) }))
+const ambil = t => [...$(t).children].map(d => ({ uraian: d.children[0].value.trim(), ket: d.children[1].value.trim(), nilai: angka(d.children[2].value),
+  kw: t === 'jasa' && d.querySelector('.kw input').checked }))
   .filter(x => x.uraian || x.nilai);
 function form() {
   const pf = $('mode').value === 'proforma', d = { mode: $('mode').value };
-  ['tanggal', 'project', 'kepada', 'up', 'vessel', 'grt', 'port', 'arrive', 'alamat', 'ppn', 'noSk', 'ttd', 'ttdSurat'].forEach(k => d[k] = $(k).value.trim());
+  ['tanggal', 'project', 'kepada', 'up', 'vessel', 'grt', 'port', 'arrive', 'alamat', 'ppn', 'noSk', 'ttd', 'ttdSurat', 'namaTtd', 'namaTtdSurat'].forEach(k => d[k] = $(k).value.trim());
   d.jasa = pf ? [] : ambil('jasa'); d.reimburs = pf ? [] : ambil('reimburs'); d.proforma = pf ? ambil('proforma') : [];
-  d.dpNo = pf ? '' : $('dpNo').value; d.surat = !pf && $('surat').checked; d.kuitansi = !pf && $('kuitansi').checked;
-  d.nilaiKuitansi = angka($('nilaiKuitansi').value);
+  d.dpNo = pf ? '' : $('dpNo').value; d.surat = !pf && $('surat').checked; d.kuitansi = d.jasa.some(i => i.kw);
   d.lpj = pf ? [] : [...document.querySelectorAll('#daftarLpj input:checked')].map(c => c.value)
     .filter(() => [...$('jasa').children, ...$('reimburs').children].some(r => r.dataset.asal === 'lpj'));
   return d;
@@ -356,7 +361,8 @@ function hitung(d) {
 function ubah() {
   reqId = null; $('simpan').disabled = false;
   const pf = $('mode').value === 'proforma';
-  $('sJasa').hidden = $('sRbs').hidden = $('sLain').hidden = $('sTarik').hidden = pf; $('sPf').hidden = !pf;
+  $('sJasa').hidden = $('sRbs').hidden = $('sLain').hidden = $('sTarik').hidden = $('sBukti').hidden = pf; $('sPf').hidden = !pf;
+  $('kotakNama').hidden = $('ttd').value !== 'kosong'; $('namaTtdSurat').hidden = $('ttdSurat').value !== 'kosong';
   const h = hitung(form()), dp = (DATA.proforma.find(x => x.no === $('dpNo').value) || {}).total || 0;
   $('ringkas').textContent = pf ? 'Total proforma: ' + rp(h.pf)
     : 'Jasa ' + rp(h.jasa) + ' + PPN ' + rp(h.ppn) + ' + Reimbursement ' + rp(h.rbs) + (dp ? ' - DP ' + rp(dp) : '') + ' = ' + rp(h.jasa + h.ppn + h.rbs - dp);
@@ -394,7 +400,13 @@ async function lihatLpj() {
     const doc = await pdfjsLib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
     if ($('project').value !== project) return;
     PDFLPJ[l.no] = bytes;
-    for (let i = 1; i <= doc.numPages; i++) {
+    // lembar formulir LPJ (actual & offering) tidak pernah ditawarkan untuk customer
+    let mulai = 1;
+    const teks = async i => (await (await doc.getPage(i)).getTextContent()).items.map(x => x.str).join(' ');
+    if (/LAPORAN PERTANGGUNG/i.test(await teks(1)))
+      for (let i = 1; i <= doc.numPages; i++) if (/Yang Membuat/i.test(await teks(i))) { mulai = i + 1; break; }
+    if (mulai > doc.numPages) { const c = document.createElement('p'); c.textContent = l.no + ': PDF LPJ tidak punya lampiran.'; $('halaman').appendChild(c); }
+    for (let i = mulai; i <= doc.numPages; i++) {
       const pg = await doc.getPage(i), vp = pg.getViewport({ scale: 1.4 });
       const f = document.createElement('figure'), c = document.createElement('canvas'), lb = document.createElement('label'), k = document.createElement('input');
       c.width = vp.width; c.height = vp.height;
@@ -438,7 +450,8 @@ function draf(d) {
   return Object.assign({}, d, { nilaiPpn: h.ppn, dp: x.proforma ? x.proforma.total : 0, dpKe: x.proforma ? (h.jasa && x.proforma.total <= h.jasa + h.ppn ? 'invoice' : 'reimburs') : '',
     ref: d.project, refReimburs: h.jasa ? '(nomor invoice)' : d.project,
     nomor: { invoice: h.jasa ? '(draft)' : '', reimburs: h.rbs ? '(draft)' : '', proforma: h.pf ? '(draft)' : '',
-      surat: d.surat ? '(draft)' : '', kuitansi: d.kuitansi && h.jasa ? '(draft)' : '' } });
+      surat: d.surat ? '(draft)' : '', kuitansi: d.kuitansi ? '(draft)' : '' },
+    jasa: d.jasa.map(i => i.kw ? Object.assign({}, i, { noKw: '(draft)' }) : i) });
 }
 async function proses(tombol, kerja) {
   tombol.disabled = true; $('pesan').textContent = 'Memproses...';
@@ -471,8 +484,14 @@ $('masuk').onclick = async () => {
 };
 document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => baris(b.dataset.t));
 $('project').addEventListener('change', pilihProject);
-$('tarik').onclick = tarikLpj;
-$('lihatLpj').onclick = () => proses($('lihatLpj'), async () => { await lihatLpj(); $('pesan').textContent = ''; $('lihatLpj').disabled = false; });
+async function muatLampiran() {
+  $('lihatLpj').disabled = true; $('pesan').textContent = 'Memuat lampiran LPJ...';
+  try { await lihatLpj(); $('pesan').textContent = ''; }
+  catch (e) { kosongkanHalaman(); $('halaman').textContent = e.message; $('pesan').textContent = ''; }
+  $('lihatLpj').disabled = false;
+}
+$('tarik').onclick = () => { if (tarikLpj()) muatLampiran(); };
+$('lihatLpj').onclick = muatLampiran;
 $('daftarLpj').addEventListener('change', kosongkanHalaman); $('qty').addEventListener('change', tarikPenawaran);
 $('isi').addEventListener('input', ubah); $('isi').addEventListener('change', ubah);
 $('pratinjau').onclick = () => proses($('pratinjau'), async () => {
