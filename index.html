@@ -38,7 +38,7 @@ button.alt{background:#dde3ea;color:#0b2a4a}button:disabled{opacity:.5}#pesan{wh
 <p><button type="button" class="alt" id="tarik">Isi rincian dari LPJ yang dicentang</button></p>
 <label for="qty">Atau ganti sumbernya: Penawaran (kapal yang sama). Semua angka tetap bisa diubah.</label><select id="qty"></select></section>
 <section id="sJasa"><h2>Invoice jasa</h2><div id="jasa"></div><button type="button" class="alt" data-t="jasa">+ Baris</button>
-<div class="g"><div><label for="ppn">PPN</label><select id="ppn"><option value="penuh">Ditagih penuh (DPP 11/12 x 12%)</option><option value="sktd">SKTD: tidak dipungut (faktur kode 07), PPN 0</option><option value="skb">SKB: dibebaskan (faktur kode 08), PPN 0</option></select></div><div><label for="noSk">No. SKTD / SKB (opsional, tampil di invoice)</label><input id="noSk"></div></div></section>
+<div class="g"><div><label for="ppn">PPN</label><select id="ppn"><option value="penuh">Ditagih penuh (DPP 11/12 x 12%)</option><option value="sktd">SKTD: tidak dipungut (faktur kode 07), PPN 0</option><option value="skb">SKB: dibebaskan (faktur kode 08), PPN 0</option><option value="tanpa">Ditagih tanpa PPN</option></select></div><div><label for="noSk">No. SKTD / SKB (opsional, tampil di invoice)</label><input id="noSk"></div></div></section>
 <section id="sRbs"><h2>Reimbursement (tanpa profit, tanpa PPN)</h2><div id="reimburs"></div><button type="button" class="alt" data-t="reimburs">+ Baris</button>
 </section>
 <section id="sBukti"><h2>Lampiran / Evidence invoice (dari PDF LPJ)</h2>
@@ -214,8 +214,8 @@ async function buatPdf(PDFLib, d, aset, qr, lampiran, draft) {
   if (d.mode !== 'proforma' && jasa) {
     const r = [['Total', rp(jasa)]];
     if (ppn) r.push(['DPP Nilai Lain (11/12)', rp(Math.round(jasa * 11 / 12))], ['PPN 12%', rp(ppn)]);
-    else r.push([d.ppn === 'sktd' ? 'PPN tidak dipungut (07)' : 'PPN dibebaskan (08)', rp(0)]);
-    if (!ppn && d.noSk) r.push([(d.ppn === 'sktd' ? 'SKTD: ' : 'SKB: ') + d.noSk, '']);
+    else if (d.ppn !== 'tanpa') r.push([d.ppn === 'sktd' ? 'PPN tidak dipungut (07)' : 'PPN dibebaskan (08)', rp(0)]);
+    if (!ppn && d.noSk && d.ppn !== 'tanpa') r.push([(d.ppn === 'sktd' ? 'SKTD: ' : 'SKB: ') + d.noSk, '']);
     if (dpInv) r.push(['Down Payment', '- ' + rp(dpInv)]);
     r.push(['TOTAL PEMBAYARAN', rp(totInv)]);
     tagihan({ judul: 'INVOICE', nomor: no.invoice, warna: NAVY, teks: WHITE, warnaTotal: BG, katAsal: 'Agency Cost',
