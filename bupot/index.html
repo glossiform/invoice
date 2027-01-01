@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Bupot Unifikasi GLOSSI</title>
+<style>
+*{box-sizing:border-box}body{font:15px system-ui,Arial,sans-serif;margin:0;background:#f2f4f7;color:#0b2a4a}
+main{max-width:820px;margin:auto;padding:16px}h1{font-size:20px}section{background:#fff;border-radius:10px;padding:14px;margin-bottom:12px}
+h2{font-size:15px;margin:0 0 8px}label{display:block;font-size:12px;color:#555;margin:8px 0 2px}
+input,textarea,select{width:100%;padding:8px;border:1px solid #ccd;border-radius:6px;font:inherit}
+input[type=checkbox],input[type=radio]{width:auto;margin-right:8px}label.pil{font-size:14px;color:inherit;margin:4px 0}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+button{padding:9px 16px;border:0;border-radius:6px;background:#0b2a4a;color:#fff;font:inherit;cursor:pointer}
+button.alt{background:#dde3ea;color:#0b2a4a;padding:5px 12px}button:disabled{opacity:.5}
+.inv{border:1px solid #dde;border-radius:8px;padding:10px;margin-bottom:8px}.inv.pilih{border-color:#0b2a4a;background:#f5f8fd}
+.kepala{display:flex;align-items:flex-start;gap:4px}.kepala div{flex:1}.kepala b+span{color:#555}
+.tag{font-size:12px;border-radius:10px;padding:1px 8px;background:#e7ebf0;white-space:nowrap}.tag.kurang{background:#fdecd8;color:#8a4300}.tag.ok{background:#dcefe0;color:#1c6b33}.tag.xml{background:#0b2a4a;color:#fff}.inv.sudahxml{border-left:5px solid #0b2a4a}
+.item{display:grid;grid-template-columns:1fr 70px 130px 34px;gap:6px;margin-bottom:6px}
+@media(max-width:600px){.item{grid-template-columns:70px 1fr 34px}.item input:first-child{grid-column:1/-1}}
+.jumlah{font-size:13px;margin-top:4px}.salah{color:#b3261e}#pesan{white-space:pre-wrap;font-weight:600}[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Bupot Unifikasi — XML Coretax</h1>
+<div id="login"><label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="off"><p><button id="masuk">Masuk</button></p></div>
+<div id="isi" hidden>
+<section><label for="bulan">Masa pajak (bulan invoice vendor)</label><select id="bulan"></select><div id="info" class="jumlah"></div></section>
+<section><h2>Invoice vendor ber-PPh, belum ada nomor bupot</h2><p><button type="button" class="alt" id="semuaSkb">Centang semua SKB</button></p><div id="belum"></div><button type="button" class="alt" id="tambah">+ baris manual</button></section>
+<section><button id="buat">Buat file XML</button> <span id="ringkas" class="jumlah"></span><div id="hasil"></div></section>
+<section><h2>Isi nomor bupot dari Coretax</h2><div id="sudah"></div><button id="simpanNomor">Simpan nomor bupot</button></section>
+</div>
+<p id="pesan" role="status"></p>
+</main>
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbyNo_XQqnVBt5NfVofmj9q4hPJC2d_WOTE0XfrHwQa6zsDktYeSyLkmEyWL1n4arQ0c2A/exec';
+const $ = id => document.getElementById(id), rp = n => 'Rp ' + Number(n).toLocaleString('id-ID');
+let pin = '', data = null;
+const el = (tag, prop = {}, ...anak) => { const e = Object.assign(document.createElement(tag), prop); e.append(...anak); return e; };
+async function panggil(fn, ...args) {
+  const r = await (await fetch(API, { method: 'POST', credentials: 'omit', body: JSON.stringify({ fn, args: [pin, ...args] }) })).json();
+  if (!r.ok) throw new Error(r.error);
+  return r.data;
+}
+const hariIni = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const pesan = t => $('pesan').textContent = t;
+async function jalankan(tombol, fn) {
+  tombol.disabled = true; pesan('Memproses...');
+  try { await fn(); } catch (e) { pesan(e.message); } finally { tombol.disabled = false; }
+}
+// daftar 24 bulan terakhir; sampai tanggal 15 yang dipilih bulan lalu (masa faktur yang sedang dikerjakan)
+const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+(() => {
+  const d = new Date();
+  for (let i = 0; i < 24; i++) {
+    const b = new Date(d.getFullYear(), d.getMonth() - i, 1);
+    $('bulan').append(el('option', { value: b.getFullYear() + '-' + String(b.getMonth() + 1).padStart(2, '0'), textContent: NAMA_BULAN[b.getMonth()] + ' ' + b.getFullYear() }));
+  }
+  $('bulan').selectedIndex = d.getDate() <= 15 ? 1 : 0;
+})();
+let urutan = 0;
+const KODE = [['24-104-57', 'Jasa keagenan', 2]];
+async function muat() {
+  const ini = ++urutan, bulan = $('bulan').value;
+  $('info').textContent = 'Memuat data...';
+  ['belum', 'sudah'].forEach(id => $(id).replaceChildren());
+  try {
+    const d = await panggil('bupotData', bulan);
+    if (ini !== urutan) return;
+    data = d; gambar(); pesan('');
+    $('info').textContent = d.invoice.length + ' invoice belum ada nomor bupot';
+  } catch (e) { if (ini === urutan) $('info').textContent = 'Gagal memuat: ' + e.message; throw e; }
+}
+const kolom = (judul, isi) => el('div', {}, el('label', { textContent: judul }), isi);
+function kartu(x) {
+  const manual = !x.noHutang;
+  const cek = el('input', { type: 'checkbox', checked: manual }), tag = el('span', { className: 'tag' });
+  const vendor = el('input', { value: x.vendor || '' }), npwp = el('input', { value: x.npwp || '', inputMode: 'numeric' }),
+    inv = el('input', { value: x.noInvoice || '' }), tgl = el('input', { type: 'date', value: x.tanggal || '' }),
+    dpp = el('input', { type: 'number', min: 1, value: x.dpp || '' }), tarif = el('input', { type: 'number', min: 0, step: '0.01', value: x.tarif ?? 2 }),
+    fas = el('select', {}, el('option', { value: 'N/A', textContent: 'Tanpa fasilitas' }), el('option', { value: 'TaxExAr23', textContent: 'SKB PPh 23 (nilai 0)' })),
+    pilih = el('select', {}, ...KODE.map(k => el('option', { value: k[0], textContent: k[0] + ' · ' + k[1] })), el('option', { value: '', textContent: 'Custom...' })),
+    custom = el('input', { placeholder: 'mis. 24-104-57', hidden: true });
+  fas.value = x.fasilitas || 'N/A';
+  const kode = () => pilih.value || custom.value.trim();
+  const jumlah = el('div', { className: 'jumlah' });
+  const detil = el('div', { hidden: !manual && !!x.npwp && !!x.noInvoice },
+    el('div', { className: 'g' }, kolom('Nama vendor', vendor), kolom('NPWP 16 digit', npwp), kolom('No. invoice vendor', inv), kolom('Tanggal invoice', tgl),
+      kolom('DPP', dpp), kolom('Fasilitas', fas), kolom('Tarif %', tarif), kolom('Kode objek pajak', el('div', {}, pilih, custom))));
+  const buka = el('button', { type: 'button', className: 'alt', textContent: 'Rincian', onclick: () => detil.hidden = !detil.hidden });
+  const judul = manual ? 'Baris manual' : x.noHutang + ' · ' + x.vendor;
+  const info = manual ? '' : x.noInvoice + ' · ' + x.tanggal + ' · ' + x.vessel + ' · ' + x.ket;
+  const k = el('div', { className: 'inv' + (x.xml ? ' sudahxml' : '') }, el('div', { className: 'kepala' }, cek,
+    el('div', {}, el('b', { textContent: judul }), el('br'), el('span', { textContent: info }), ' ', tag, ' ',
+      x.xml ? el('span', { className: 'tag xml', textContent: 'XML sudah dibuat' }) : ''), buka), detil, jumlah);
+  function hitung() {
+    const n = Number(dpp.value), pph = Math.round(n * Number(tarif.value) / 100);
+    const beda = !manual && pph !== x.pph;
+    jumlah.textContent = 'DPP ' + rp(n) + ' · PPh ' + rp(pph) + (fas.value === 'TaxExAr23' ? ' · SKB' : '') + (beda ? ' — di FEST ' + rp(x.pph) : '');
+    jumlah.className = 'jumlah' + (beda ? ' salah' : '');
+    const ok = vendor.value.trim() && /^\d{16}$/.test(npwp.value.replace(/\D/g, '')) && inv.value.trim() && tgl.value && n > 0 && /^\d{2}-\d{3}-\d{2}$/.test(kode());
+    tag.textContent = ok ? 'siap' : 'lengkapi data'; tag.className = 'tag ' + (ok ? 'ok' : 'kurang');
+    k.dpp = n; k.pph = pph;
+    ringkas();
+  }
+  pilih.onchange = () => { custom.hidden = !!pilih.value; const c = KODE.find(a => a[0] === pilih.value); if (c) tarif.value = c[2]; hitung(); };
+  fas.onchange = () => { tarif.value = fas.value === 'TaxExAr23' ? 0 : (x.tarif || 2); hitung(); };
+  k.addEventListener('input', hitung);
+  cek.onchange = () => { k.classList.toggle('pilih', cek.checked); ringkas(); };
+  k.cek = cek;
+  k.skb = () => fas.value === 'TaxExAr23';
+  k.ambil = () => cek.checked ? { noHutang: x.noHutang || '', vendor: vendor.value, npwp: npwp.value, noInvoice: inv.value, tanggal: tgl.value, dpp: Number(dpp.value), tarif: Number(tarif.value), kode: kode(), fasilitas: fas.value, ulang: !!x.xml } : null;
+  k.classList.toggle('pilih', cek.checked);
+  hitung();
+  return k;
+}
+function ringkas() {
+  const p = [...document.querySelectorAll('.inv')].filter(k => k.cek && k.cek.checked);
+  $('ringkas').textContent = p.length ? p.length + ' bupot · DPP ' + rp(p.reduce((a, k) => a + k.dpp, 0)) + ' · PPh ' + rp(p.reduce((a, k) => a + k.pph, 0)) : '';
+}
+function gambar() {
+  $('belum').replaceChildren(...data.invoice.map(kartu));
+  if (!data.invoice.length) $('belum').append(el('p', { textContent: 'Tidak ada.' }));
+  $('sudah').replaceChildren(...data.tunggu.map(x => {
+    const n = el('input', { placeholder: 'Nomor bupot' }), t = el('input', { type: 'date', value: hariIni() });
+    n.dataset.id = x.id;
+    const b = el('div', {}, el('label', { textContent: x.vendor + ' · ' + x.noInvoice + ' · PPh ' + rp(x.pph) }), el('div', { className: 'g' }, n, t));
+    b.ambil = () => n.value.trim() ? { id: x.id, nomor: n.value, tanggal: t.value } : null;
+    return b;
+  }));
+  if (!data.tunggu.length) $('sudah').textContent = 'Tidak ada.';
+  ringkas();
+}
+$('masuk').onclick = () => jalankan($('masuk'), async () => {
+  pin = $('pin').value.trim();
+  await muat(); $('login').hidden = true; $('isi').hidden = false;
+});
+$('pin').onkeydown = e => { if (e.key === 'Enter') $('masuk').click(); };
+$('bulan').onchange = () => { $('hasil').replaceChildren(); jalankan($('masuk'), muat); };
+$('tambah').onclick = () => { $('belum').querySelector(':scope > p')?.remove(); $('belum').append(kartu({})); };
+$('semuaSkb').onclick = () => document.querySelectorAll('.inv').forEach(k => { if (k.skb()) { k.cek.checked = true; k.cek.onchange(); } });
+$('buat').onclick = () => jalankan($('buat'), async () => {
+  const pilih = [...document.querySelectorAll('.inv')].map(k => k.ambil && k.ambil()).filter(Boolean);
+  if (!pilih.length) throw new Error('Centang dulu invoice yang mau dibuatkan bupot');
+  const lagi = pilih.filter(x => x.ulang).map(x => x.noInvoice);
+  if (lagi.length && !confirm('XML untuk ' + lagi.join(', ') + ' sudah pernah dibuat.\nBuat ulang hanya kalau file lama belum diupload ke Coretax, supaya bupot tidak dobel.\n\nLanjut?')) { pesan('Dibatalkan.'); return; }
+  const h = await panggil('bupotXml', pilih);
+  const url = URL.createObjectURL(new Blob([h.xml], { type: 'application/xml' }));
+  const a = el('a', { href: url, download: h.file, textContent: 'Unduh ' + h.file });
+  $('hasil').replaceChildren(el('p', {}, a)); a.click();
+  await muat(); pesan(h.jumlah + ' bupot masuk ke ' + h.file + '. Upload di Coretax, lalu isi nomornya di bawah.');
+});
+$('simpanNomor').onclick = () => jalankan($('simpanNomor'), async () => {
+  const isi = [...$('sudah').children].map(b => b.ambil && b.ambil()).filter(Boolean);
+  const n = await panggil('bupotNomor', isi);
+  await muat(); pesan(n + ' nomor bupot tersimpan.');
+});
+</script></body></html>
