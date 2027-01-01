@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Faktur Pajak GLOSSI</title>
+<style>
+*{box-sizing:border-box}body{font:15px system-ui,Arial,sans-serif;margin:0;background:#f2f4f7;color:#0b2a4a}
+main{max-width:820px;margin:auto;padding:16px}h1{font-size:20px}section{background:#fff;border-radius:10px;padding:14px;margin-bottom:12px}
+h2{font-size:15px;margin:0 0 8px}label{display:block;font-size:12px;color:#555;margin:8px 0 2px}
+input,textarea{width:100%;padding:8px;border:1px solid #ccd;border-radius:6px;font:inherit}
+input[type=checkbox],input[type=radio]{width:auto;margin-right:8px}label.pil{font-size:14px;color:inherit;margin:4px 0}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+button{padding:9px 16px;border:0;border-radius:6px;background:#0b2a4a;color:#fff;font:inherit;cursor:pointer}
+button.alt{background:#dde3ea;color:#0b2a4a;padding:5px 12px}button:disabled{opacity:.5}
+.inv{border:1px solid #dde;border-radius:8px;padding:10px;margin-bottom:8px}.inv.pilih{border-color:#0b2a4a;background:#f5f8fd}
+.kepala{display:flex;align-items:flex-start;gap:4px}.kepala div{flex:1}.kepala b+span{color:#555}
+.tag{font-size:12px;border-radius:10px;padding:1px 8px;background:#e7ebf0;white-space:nowrap}.tag.kurang{background:#fdecd8;color:#8a4300}.tag.ok{background:#dcefe0;color:#1c6b33}
+.item{display:grid;grid-template-columns:1fr 70px 130px 34px;gap:6px;margin-bottom:6px}
+@media(max-width:600px){.item{grid-template-columns:70px 1fr 34px}.item input:first-child{grid-column:1/-1}}
+.jumlah{font-size:13px;margin-top:4px}.salah{color:#b3261e}#pesan{white-space:pre-wrap;font-weight:600}[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Faktur Pajak — XML Coretax</h1>
+<div id="login"><label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="off"><p><button id="masuk">Masuk</button></p></div>
+<div id="isi" hidden>
+<section><div class="g"><div><label for="bulan">Bulan invoice</label><input id="bulan" type="month"></div>
+<div><label>Tanggal faktur (untuk yang dicentang)</label>
+<label class="pil"><input type="radio" name="opsiTgl" value="invoice" checked>Sama dengan tanggal invoice</label>
+<label class="pil"><input type="radio" name="opsiTgl" value="custom">Custom</label>
+<input id="tglSemua" type="date" aria-label="Tanggal faktur custom" hidden></div></div></section>
+<section><h2>Belum dibuatkan faktur</h2><div id="belum"></div></section>
+<section><button id="buat">Buat file XML</button> <span id="ringkas" class="jumlah"></span><div id="hasil"></div></section>
+<section><h2>XML sudah dibuat — isi nomor faktur dari Coretax</h2><div id="sudah"></div><button id="simpanNomor">Simpan nomor faktur</button></section>
+<section><h2>Sudah terbit</h2><div id="terbit" class="jumlah"></div><div id="tanpa" class="jumlah"></div></section>
+</div>
+<p id="pesan" role="status"></p>
+</main>
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbyNo_XQqnVBt5NfVofmj9q4hPJC2d_WOTE0XfrHwQa6zsDktYeSyLkmEyWL1n4arQ0c2A/exec';
+const $ = id => document.getElementById(id), rp = n => 'Rp ' + Number(n).toLocaleString('id-ID');
+let pin = '', data = null;
+const el = (tag, prop = {}, ...anak) => { const e = Object.assign(document.createElement(tag), prop); e.append(...anak); return e; };
+async function panggil(fn, ...args) {
+  const r = await (await fetch(API, { method: 'POST', credentials: 'omit', body: JSON.stringify({ fn, args: [pin, ...args] }) })).json();
+  if (!r.ok) throw new Error(r.error);
+  return r.data;
+}
+const hariIni = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const pesan = t => $('pesan').textContent = t;
+async function jalankan(tombol, fn) {
+  tombol.disabled = true; pesan('Memproses...');
+  try { await fn(); } catch (e) { pesan(e.message); } finally { tombol.disabled = false; }
+}
+async function muat() { data = await panggil('fakturData', $('bulan').value); gambar(); pesan(''); }
+
+const lengkap = p => p && /^\d{16}$/.test(p.npwp) && p.nama && p.alamat;
+function kartu(x) {
+  const p = x.pembeli || { nama: x.customer, npwp: '', alamat: '', idtku: '' };
+  const cek = el('input', { type: 'checkbox' }), tag = el('span', { className: 'tag' });
+  const npwp = el('input', { value: p.npwp, inputMode: 'numeric' }), nama = el('input', { value: p.nama }),
+    alamat = el('textarea', { value: p.alamat, rows: 2 }), idtku = el('input', { value: p.idtku || '', placeholder: 'kosong = NPWP + 000000' }),
+    tgl = el('input', { type: 'date', value: x.tanggal || hariIni() });
+  const daftar = el('div'), jumlah = el('div', { className: 'jumlah' });
+  const baris = i => {
+    const n = el('input', { value: i.nama, placeholder: 'Nama barang/jasa' }), q = el('input', { type: 'number', min: 1, value: i.qty }),
+      h = el('input', { type: 'number', min: 1, value: i.harga }), hapus = el('button', { type: 'button', className: 'alt', textContent: '×', title: 'Hapus item' });
+    const b = el('div', { className: 'item' }, n, q, h, hapus);
+    hapus.onclick = () => { b.remove(); hitung(); };
+    daftar.append(b);
+  };
+  const items = () => [...daftar.children].map(b => { const i = b.querySelectorAll('input'); return { nama: i[0].value.trim(), qty: Number(i[1].value), harga: Number(i[2].value) }; });
+  const detil = el('div', { hidden: true },
+    el('div', { className: 'g' }, el('div', {}, el('label', { textContent: 'Nama pembeli (di faktur)' }), nama), el('div', {}, el('label', { textContent: 'NPWP 16 digit' }), npwp),
+      el('div', {}, el('label', { textContent: 'IDTKU (cabang pembeli)' }), idtku),
+      el('div', { hidden: !!x.tanggal }, el('label', { textContent: 'Tanggal invoice (kosong di FEST)' }), tgl)),
+    el('label', { textContent: 'Alamat pembeli' }), alamat,
+    el('label', { textContent: 'Item (nama, jumlah, harga satuan sebelum PPN)' }), daftar,
+    el('button', { type: 'button', className: 'alt', textContent: '+ item', onclick: () => { baris({ nama: '', qty: 1, harga: '' }); hitung(); } }), jumlah);
+  const buka = el('button', { type: 'button', className: 'alt', textContent: 'Rincian', onclick: () => detil.hidden = !detil.hidden });
+  const k = el('div', { className: 'inv' }, el('div', { className: 'kepala' }, cek,
+    el('div', {}, el('b', { textContent: x.no }), el('span', { textContent: ' · ' + x.customer }), el('br'),
+      el('span', { textContent: x.vessel + ' · ' + rp(x.dpp) + ' + PPN ' + rp(x.ppn) + (x.sumber === 'manual' ? ' · item perlu dicek' : '') + (x.tanggal ? '' : ' · tanggal kosong di FEST, dipakai hari ini') }), ' ', tag), buka), detil);
+  function hitung() {
+    const t = items().reduce((a, i) => a + i.qty * i.harga, 0), beda = t !== x.dpp;
+    jumlah.textContent = 'Jumlah item ' + rp(t) + (beda ? ' — harus ' + rp(x.dpp) : ' ✓'); jumlah.className = 'jumlah' + (beda ? ' salah' : '');
+    const ok = lengkap({ npwp: npwp.value.replace(/\D/g, ''), nama: nama.value.trim(), alamat: alamat.value.trim() }) && !beda;
+    tag.textContent = ok ? 'siap' : 'lengkapi data'; tag.className = 'tag ' + (ok ? 'ok' : 'kurang');
+    ringkas();
+  }
+  x.items.forEach(baris);
+  k.addEventListener('input', hitung);
+  cek.onchange = () => { k.classList.toggle('pilih', cek.checked); ringkas(); };
+  k.ambil = () => cek.checked ? { no: x.no, tanggal: custom() ? $('tglSemua').value : tgl.value, npwp: npwp.value, idtku: idtku.value, nama: nama.value, alamat: alamat.value, items: items(), ulang: !!x.status } : null;
+  k.dpp = x.dpp; k.ppn = x.ppn; k.cek = cek;
+  hitung();
+  return k;
+}
+const custom = () => document.querySelector('input[name=opsiTgl]:checked').value === 'custom';
+function ringkas() {
+  const p = [...document.querySelectorAll('.inv')].filter(k => k.cek && k.cek.checked);
+  $('ringkas').textContent = p.length ? p.length + ' invoice · DPP ' + rp(p.reduce((a, k) => a + k.dpp, 0)) + ' · PPN ' + rp(p.reduce((a, k) => a + k.ppn, 0)) : '';
+}
+function gambar() {
+  const belum = data.invoice.filter(x => !x.status), dibuat = data.invoice.filter(x => x.status && !x.nomorFaktur), terbit = data.invoice.filter(x => x.nomorFaktur);
+  $('belum').replaceChildren(...belum.map(kartu));
+  if (!belum.length) $('belum').textContent = 'Tidak ada.';
+  const isian = x => {
+    const n = el('input', { placeholder: '17 digit nomor faktur', inputMode: 'numeric' }); n.dataset.no = x.no;
+    return el('div', {}, el('label', { textContent: x.no + ' · ' + x.customer + ' · ' + rp(x.dpp) }), n);
+  };
+  // yang sudah dibuat di luar form juga bisa dicatat nomornya di sini
+  const luar = el('details', {}, el('summary', { textContent: 'Faktur sudah dibuat di luar form? Catat nomornya' }), ...belum.map(isian));
+  const ulang = dibuat.map(x => { const k = kartu(x); const w = isian(x); w.append(el('details', {}, el('summary', { textContent: 'Belum diupload? Buat ulang XML' }), k)); return w; });
+  $('sudah').replaceChildren(...ulang, luar);
+  $('terbit').textContent = terbit.length ? terbit.map(x => x.no + ' · ' + x.customer + ' · ' + x.nomorFaktur).join('\n') : 'Belum ada.';
+  $('terbit').style.whiteSpace = 'pre-line';
+  $('tanpa').textContent = data.tanpaPpn.length ? 'Tidak ditampilkan karena PPN 0 (SKTD/SKB/tanpa PPN): ' + data.tanpaPpn.map(x => x.no).join(', ') : '';
+  ringkas();
+}
+$('masuk').onclick = () => jalankan($('masuk'), async () => {
+  pin = $('pin').value.trim(); const d = new Date();
+  if (!$('bulan').value) $('bulan').value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  await muat(); $('login').hidden = true; $('isi').hidden = false;
+});
+$('pin').onkeydown = e => { if (e.key === 'Enter') $('masuk').click(); };
+document.querySelectorAll('input[name=opsiTgl]').forEach(r => r.onchange = () => $('tglSemua').hidden = !custom());
+$('bulan').onchange = () => jalankan($('masuk'), muat);
+$('buat').onclick = () => jalankan($('buat'), async () => {
+  const pilih = [...document.querySelectorAll('.inv')].map(k => k.ambil && k.ambil()).filter(Boolean);
+  if (!pilih.length) throw new Error('Centang dulu invoice yang mau dibuatkan faktur');
+  if (custom() && !$('tglSemua').value) throw new Error('Isi dulu tanggal custom');
+  const h = await panggil('fakturXml', pilih);
+  const url = URL.createObjectURL(new Blob([h.xml], { type: 'application/xml' }));
+  const a = el('a', { href: url, download: h.file, textContent: 'Unduh ' + h.file });
+  $('hasil').replaceChildren(el('p', {}, a)); a.click();
+  await muat(); pesan(h.jumlah + ' faktur masuk ke ' + h.file + '. Upload di Coretax, lalu isi nomor fakturnya di bawah.');
+});
+$('simpanNomor').onclick = () => jalankan($('simpanNomor'), async () => {
+  const isi = [...document.querySelectorAll('#sudah input[data-no]')].filter(i => i.value.trim()).map(i => ({ no: i.dataset.no, nomor: i.value }));
+  const n = await panggil('fakturNomor', isi);
+  await muat(); pesan(n + ' nomor faktur tersimpan.');
+});
+</script></body></html>
