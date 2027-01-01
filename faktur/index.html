@@ -11,7 +11,7 @@ button{padding:9px 16px;border:0;border-radius:6px;background:#0b2a4a;color:#fff
 button.alt{background:#dde3ea;color:#0b2a4a;padding:5px 12px}button:disabled{opacity:.5}
 .inv{border:1px solid #dde;border-radius:8px;padding:10px;margin-bottom:8px}.inv.pilih{border-color:#0b2a4a;background:#f5f8fd}
 .kepala{display:flex;align-items:flex-start;gap:4px}.kepala div{flex:1}.kepala b+span{color:#555}
-.tag{font-size:12px;border-radius:10px;padding:1px 8px;background:#e7ebf0;white-space:nowrap}.tag.kurang{background:#fdecd8;color:#8a4300}.tag.ok{background:#dcefe0;color:#1c6b33}
+.tag{font-size:12px;border-radius:10px;padding:1px 8px;background:#e7ebf0;white-space:nowrap}.tag.kurang{background:#fdecd8;color:#8a4300}.tag.ok{background:#dcefe0;color:#1c6b33}.tag.xml{background:#0b2a4a;color:#fff}.inv.sudahxml{border-left:5px solid #0b2a4a}
 .item{display:grid;grid-template-columns:1fr 70px 130px 34px;gap:6px;margin-bottom:6px}
 @media(max-width:600px){.item{grid-template-columns:70px 1fr 34px}.item input:first-child{grid-column:1/-1}}
 .jumlah{font-size:13px;margin-top:4px}.salah{color:#b3261e}#pesan{white-space:pre-wrap;font-weight:600}[hidden]{display:none!important}
@@ -24,9 +24,9 @@ button.alt{background:#dde3ea;color:#0b2a4a;padding:5px 12px}button:disabled{opa
 <label class="pil"><input type="radio" name="opsiTgl" value="invoice" checked>Sama dengan tanggal invoice</label>
 <label class="pil"><input type="radio" name="opsiTgl" value="custom">Custom</label>
 <input id="tglSemua" type="date" aria-label="Tanggal faktur custom" hidden></div></div></section>
-<section><h2>Belum dibuatkan faktur</h2><div id="belum"></div></section>
+<section><h2>Belum terbit faktur</h2><div id="belum"></div></section>
 <section><button id="buat">Buat file XML</button> <span id="ringkas" class="jumlah"></span><div id="hasil"></div></section>
-<section><h2>XML sudah dibuat — isi nomor faktur dari Coretax</h2><div id="sudah"></div><button id="simpanNomor">Simpan nomor faktur</button></section>
+<section><h2>Isi nomor faktur dari Coretax</h2><div id="sudah"></div><button id="simpanNomor">Simpan nomor faktur</button></section>
 <section><h2>Sudah terbit</h2><div id="terbit" class="jumlah"></div><div id="tanpa" class="jumlah"></div></section>
 </div>
 <p id="pesan" role="status"></p>
@@ -66,7 +66,7 @@ async function muat() {
     const d = await panggil('fakturData', bulan);
     if (ini !== urutan) return;
     data = d; gambar(); pesan('');
-    $('info').textContent = d.invoice.filter(x => !x.status).length + ' belum dibuatkan faktur, ' + d.invoice.filter(x => x.status).length + ' sudah';
+    $('info').textContent = d.invoice.filter(x => !x.status).length + ' belum dibuat XML, ' + d.invoice.filter(x => x.status && !x.nomorFaktur).length + ' sudah dibuat XML (belum ada nomor), ' + d.invoice.filter(x => x.nomorFaktur).length + ' sudah terbit';
   } catch (e) { if (ini === urutan) $('info').textContent = 'Gagal memuat: ' + e.message; throw e; }
 }
 
@@ -96,7 +96,8 @@ function kartu(x) {
   const buka = el('button', { type: 'button', className: 'alt', textContent: 'Rincian', onclick: () => detil.hidden = !detil.hidden });
   const k = el('div', { className: 'inv' }, el('div', { className: 'kepala' }, cek,
     el('div', {}, el('b', { textContent: x.no }), el('span', { textContent: ' · ' + x.customer }), el('br'),
-      el('span', { textContent: x.vessel + ' · ' + rp(x.dpp) + ' + PPN ' + rp(x.ppn) + (x.sumber === 'manual' ? ' · item perlu dicek' : '') + (x.tanggal ? '' : ' · tanggal kosong di FEST, dipakai hari ini') }), ' ', tag), buka), detil);
+      el('span', { textContent: x.vessel + ' · ' + rp(x.dpp) + ' + PPN ' + rp(x.ppn) + (x.sumber === 'manual' ? ' · item perlu dicek' : '') + (x.tanggal ? '' : ' · tanggal kosong di FEST, dipakai hari ini') }), ' ', tag, ' ', x.status ? el('span', { className: 'tag xml', textContent: 'XML sudah dibuat' + (x.waktuXml ? ' ' + x.waktuXml : '') }) : ''), buka), detil);
+  if (x.status) { k.classList.add('sudahxml'); k.title = 'File: ' + (x.fileXml || '-') + '. Centang lagi kalau file-nya perlu dibuat ulang.'; }
   function hitung() {
     const t = items().reduce((a, i) => a + i.qty * i.harga, 0), beda = t !== x.dpp;
     jumlah.textContent = 'Jumlah item ' + rp(t) + (beda ? ' — harus ' + rp(x.dpp) : ' ✓'); jumlah.className = 'jumlah' + (beda ? ' salah' : '');
@@ -118,17 +119,16 @@ function ringkas() {
   $('ringkas').textContent = p.length ? p.length + ' invoice · DPP ' + rp(p.reduce((a, k) => a + k.dpp, 0)) + ' · PPN ' + rp(p.reduce((a, k) => a + k.ppn, 0)) : '';
 }
 function gambar() {
-  const belum = data.invoice.filter(x => !x.status), dibuat = data.invoice.filter(x => x.status && !x.nomorFaktur), terbit = data.invoice.filter(x => x.nomorFaktur);
-  $('belum').replaceChildren(...belum.map(kartu));
-  if (!belum.length) $('belum').textContent = 'Tidak ada.';
+  const terbuka = data.invoice.filter(x => !x.nomorFaktur), belum = data.invoice.filter(x => !x.status), dibuat = data.invoice.filter(x => x.status && !x.nomorFaktur), terbit = data.invoice.filter(x => x.nomorFaktur);
+  $('belum').replaceChildren(...terbuka.map(kartu));
+  if (!terbuka.length) $('belum').textContent = 'Tidak ada.';
   const isian = x => {
     const n = el('input', { placeholder: '17 digit nomor faktur', inputMode: 'numeric' }); n.dataset.no = x.no;
     return el('div', {}, el('label', { textContent: x.no + ' · ' + x.customer + ' · ' + rp(x.dpp) }), n);
   };
   // yang sudah dibuat di luar form juga bisa dicatat nomornya di sini
   const luar = el('details', {}, el('summary', { textContent: 'Faktur sudah dibuat di luar form? Catat nomornya' }), ...belum.map(isian));
-  const ulang = dibuat.map(x => { const k = kartu(x); const w = isian(x); w.append(el('details', {}, el('summary', { textContent: 'Belum diupload? Buat ulang XML' }), k)); return w; });
-  $('sudah').replaceChildren(...ulang, luar);
+  $('sudah').replaceChildren(...dibuat.map(isian), luar);
   $('terbit').textContent = terbit.length ? terbit.map(x => x.no + ' · ' + x.customer + ' · ' + x.nomorFaktur).join('\n') : 'Belum ada.';
   $('terbit').style.whiteSpace = 'pre-line';
   $('tanpa').textContent = data.tanpaPpn.length ? 'Tidak ditampilkan karena PPN 0 (SKTD/SKB/tanpa PPN): ' + data.tanpaPpn.map(x => x.no).join(', ') : '';
@@ -145,6 +145,8 @@ $('buat').onclick = () => jalankan($('buat'), async () => {
   const pilih = [...document.querySelectorAll('.inv')].map(k => k.ambil && k.ambil()).filter(Boolean);
   if (!pilih.length) throw new Error('Centang dulu invoice yang mau dibuatkan faktur');
   if (custom() && !$('tglSemua').value) throw new Error('Isi dulu tanggal custom');
+  const lagi = pilih.filter(x => x.ulang).map(x => x.no);
+  if (lagi.length && !confirm('XML untuk ' + lagi.join(', ') + ' sudah pernah dibuat.\nBuat ulang hanya kalau file lama belum diupload ke Coretax, supaya faktur tidak dobel.\n\nLanjut?')) { pesan('Dibatalkan.'); return; }
   const h = await panggil('fakturXml', pilih);
   const url = URL.createObjectURL(new Blob([h.xml], { type: 'application/xml' }));
   const a = el('a', { href: url, download: h.file, textContent: 'Unduh ' + h.file });
