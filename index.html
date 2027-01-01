@@ -36,7 +36,7 @@ button.alt{background:#dde3ea;color:#0b2a4a}button:disabled{opacity:.5}#pesan{wh
 <div><label for="vessel">Vessel</label><input id="vessel"></div><div><label for="grt">GRT</label><input id="grt"></div>
 <div><label for="port">Port</label><input id="port"></div><div><label for="arrive">Arrived / Sailed</label><input id="arrive" type="date"></div>
 </div><label for="alamat">Alamat customer (untuk surat permohonan)</label><textarea id="alamat" rows="2"></textarea></section>
-<section id="sTarik"><h2>Tarik rincian dari LPJ</h2><div id="daftarLpj">Pilih Nomor Project dulu.</div>
+<section id="sTarik"><h2>Tarik rincian dari LPJ / Reimburs</h2><div id="daftarLpj">Pilih Nomor Project dulu.</div>
 <p><button type="button" class="alt" id="tarik">Isi rincian dari LPJ yang dicentang</button></p>
 <label for="qty">Atau ganti sumbernya: Penawaran (kapal yang sama). Semua angka tetap bisa diubah.</label><select id="qty"></select></section>
 <section id="sJasa"><h2>Invoice jasa</h2><div id="jasa"></div><button type="button" class="alt" data-t="jasa">+ Baris</button>
@@ -346,7 +346,7 @@ function daftarTarikan(p) {
   $('qty').innerHTML = '<option value="">Tidak dipakai</option>';
   if (!p) { box.textContent = 'Pilih Nomor Project dulu.'; return; }
   const ada = DATA.lpj.filter(x => x.project === p.no);
-  if (!ada.length) box.textContent = 'Belum ada LPJ untuk project ini.';
+  if (!ada.length) box.textContent = 'Belum ada LPJ atau reimburs untuk project ini.';
   ada.forEach(x => {
     const l = document.createElement('label'), c = document.createElement('input'); c.type = 'checkbox'; c.value = x.no; c.checked = !x.ditagih;
     const n = [...x.a, ...x.b, ...x.c].length;
@@ -418,7 +418,7 @@ async function lihatLpj() {
     // lembar formulir LPJ (actual & offering) tidak pernah ditawarkan untuk customer
     let mulai = 1;
     const teks = async i => (await (await doc.getPage(i)).getTextContent()).items.map(x => x.str).join(' ');
-    if (/LAPORAN PERTANGGUNG/i.test(await teks(1)))
+    if (/LAPORAN (PERTANGGUNG|REIMBURSEMENT)/i.test(await teks(1)))
       for (let i = 1; i <= doc.numPages; i++) if (/Yang Membuat/i.test(await teks(i))) { mulai = i + 1; break; }
     if (mulai > doc.numPages) { const c = document.createElement('p'); c.textContent = l.no + ': PDF LPJ tidak punya lampiran.'; $('halaman').appendChild(c); }
     for (let i = mulai; i <= doc.numPages; i++) {
