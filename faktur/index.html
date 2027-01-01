@@ -5,7 +5,7 @@
 *{box-sizing:border-box}body{font:15px system-ui,Arial,sans-serif;margin:0;background:#f2f4f7;color:#0b2a4a}
 main{max-width:820px;margin:auto;padding:16px}h1{font-size:20px}section{background:#fff;border-radius:10px;padding:14px;margin-bottom:12px}
 h2{font-size:15px;margin:0 0 8px}label{display:block;font-size:12px;color:#555;margin:8px 0 2px}
-input,textarea{width:100%;padding:8px;border:1px solid #ccd;border-radius:6px;font:inherit}
+input,textarea,select{width:100%;padding:8px;border:1px solid #ccd;border-radius:6px;font:inherit}
 input[type=checkbox],input[type=radio]{width:auto;margin-right:8px}label.pil{font-size:14px;color:inherit;margin:4px 0}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
 button{padding:9px 16px;border:0;border-radius:6px;background:#0b2a4a;color:#fff;font:inherit;cursor:pointer}
 button.alt{background:#dde3ea;color:#0b2a4a;padding:5px 12px}button:disabled{opacity:.5}
@@ -19,7 +19,7 @@ button.alt{background:#dde3ea;color:#0b2a4a;padding:5px 12px}button:disabled{opa
 <h1>Faktur Pajak — XML Coretax</h1>
 <div id="login"><label for="pin">PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="off"><p><button id="masuk">Masuk</button></p></div>
 <div id="isi" hidden>
-<section><div class="g"><div><label for="bulan">Bulan invoice</label><input id="bulan" type="month"></div>
+<section><div class="g"><div><label for="bulan">Bulan invoice</label><select id="bulan"></select><div id="info" class="jumlah"></div></div>
 <div><label>Tanggal faktur (untuk yang dicentang)</label>
 <label class="pil"><input type="radio" name="opsiTgl" value="invoice" checked>Sama dengan tanggal invoice</label>
 <label class="pil"><input type="radio" name="opsiTgl" value="custom">Custom</label>
@@ -47,7 +47,28 @@ async function jalankan(tombol, fn) {
   tombol.disabled = true; pesan('Memproses...');
   try { await fn(); } catch (e) { pesan(e.message); } finally { tombol.disabled = false; }
 }
-async function muat() { data = await panggil('fakturData', $('bulan').value); gambar(); pesan(''); }
+// daftar 24 bulan terakhir; sampai tanggal 15 yang dipilih bulan lalu (masa faktur yang sedang dikerjakan)
+const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+(() => {
+  const d = new Date();
+  for (let i = 0; i < 24; i++) {
+    const b = new Date(d.getFullYear(), d.getMonth() - i, 1);
+    $('bulan').append(el('option', { value: b.getFullYear() + '-' + String(b.getMonth() + 1).padStart(2, '0'), textContent: NAMA_BULAN[b.getMonth()] + ' ' + b.getFullYear() }));
+  }
+  $('bulan').selectedIndex = d.getDate() <= 15 ? 1 : 0;
+})();
+let urutan = 0;
+async function muat() {
+  const ini = ++urutan, bulan = $('bulan').value;
+  $('info').textContent = 'Memuat data...';
+  ['belum', 'sudah', 'terbit', 'tanpa'].forEach(id => $(id).replaceChildren());
+  try {
+    const d = await panggil('fakturData', bulan);
+    if (ini !== urutan) return;
+    data = d; gambar(); pesan('');
+    $('info').textContent = d.invoice.filter(x => !x.status).length + ' belum dibuatkan faktur, ' + d.invoice.filter(x => x.status).length + ' sudah';
+  } catch (e) { if (ini === urutan) $('info').textContent = 'Gagal memuat: ' + e.message; throw e; }
+}
 
 const lengkap = p => p && /^\d{16}$/.test(p.npwp) && p.nama && p.alamat;
 function kartu(x) {
@@ -114,13 +135,12 @@ function gambar() {
   ringkas();
 }
 $('masuk').onclick = () => jalankan($('masuk'), async () => {
-  pin = $('pin').value.trim(); const d = new Date();
-  if (!$('bulan').value) $('bulan').value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  pin = $('pin').value.trim();
   await muat(); $('login').hidden = true; $('isi').hidden = false;
 });
 $('pin').onkeydown = e => { if (e.key === 'Enter') $('masuk').click(); };
 document.querySelectorAll('input[name=opsiTgl]').forEach(r => r.onchange = () => $('tglSemua').hidden = !custom());
-$('bulan').onchange = () => jalankan($('masuk'), muat);
+$('bulan').onchange = () => { $('hasil').replaceChildren(); jalankan($('masuk'), muat); };
 $('buat').onclick = () => jalankan($('buat'), async () => {
   const pilih = [...document.querySelectorAll('.inv')].map(k => k.ambil && k.ambil()).filter(Boolean);
   if (!pilih.length) throw new Error('Centang dulu invoice yang mau dibuatkan faktur');
